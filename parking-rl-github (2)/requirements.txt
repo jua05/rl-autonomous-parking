@@ -1,0 +1,9 @@
+# PyTorch 먼저 (CPU로 충분):  pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cpu
+# RTX 50xx GPU:               pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cu128
+torch==2.11.0
+stable_baselines3==2.9.2
+gymnasium==1.4.0
+numpy==2.5.4
+PyYAML==6.0.3
+pygame==2.6.1
+matplotlib==3.11.2
