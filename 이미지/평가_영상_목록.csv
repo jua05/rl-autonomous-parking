@@ -1,0 +1,17 @@
+﻿scene,seed,result,time_s,gears
+perp,20000,success,18.1,2
+perp,20001,success,21.3,3
+perp,20002,timeout,40.0,12
+perp,20003,success,16.8,2
+perp,20004,success,8.700000000000001,1
+perp,20005,success,17.900000000000002,2
+perp,20006,success,28.400000000000002,2
+perp,20007,success,26.8,6
+parallel,20000,timeout,40.0,9
+parallel,20001,success,21.0,5
+parallel,20002,timeout,40.0,7
+parallel,20003,success,31.200000000000003,8
+parallel,20004,timeout,40.0,6
+parallel,20005,timeout,40.0,4
+parallel,20006,timeout,40.0,12
+parallel,20007,timeout,40.0,7
