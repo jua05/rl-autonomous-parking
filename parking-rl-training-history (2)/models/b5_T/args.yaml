@@ -1,0 +1,15 @@
+config: config_b5T.yaml
+device: cuda
+difficulty_start: 1.0
+env: lot
+init_model: models/b4_T/ckpt_2375000_steps.zip
+n_envs: 8
+obstacles: null
+run_name: b5_T
+scene: perp
+seed: 0
+shield: true
+start_level: 1.0
+task: park
+timesteps: 3000000
+zone_envs: 0

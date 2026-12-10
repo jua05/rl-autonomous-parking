@@ -1,0 +1,13 @@
+bc0: 20.0
+bc_decay: 2000000
+bc_min: 2.0
+config: models/b5_T/config.yaml
+ent_coef: null
+eval_every: 100000
+lr: 3.0e-05
+n_envs: 8
+near_p: 0.3
+prefill: 50000
+run_name: c1_T
+seed: 0
+timesteps: 3000000

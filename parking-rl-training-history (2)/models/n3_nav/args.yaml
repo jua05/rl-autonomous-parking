@@ -1,0 +1,15 @@
+config: config_n3.yaml
+device: cuda
+difficulty_start: 0.6
+env: lot
+init_model: models/n2_nav/ckpt_1925000_steps.zip
+n_envs: 8
+obstacles: null
+run_name: n3_nav
+scene: null
+seed: 0
+shield: true
+start_level: 1.0
+task: to_zone
+timesteps: 4000000
+zone_envs: 0

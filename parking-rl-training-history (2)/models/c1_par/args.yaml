@@ -1,0 +1,12 @@
+bc0: 20.0
+bc_decay: 2000000
+bc_min: 2.0
+config: config_c1par.yaml
+ent_coef: 0.01
+eval_every: 100000
+lr: 3.0e-05
+n_envs: 8
+prefill: 50000
+run_name: c1_par
+seed: 0
+timesteps: 3000000

@@ -1,0 +1,279 @@
+# =====================================================================
+# parking_rl - single config file for ALL tunables.
+# Units: metres (m), radians (rad), seconds (s) unless stated otherwise.
+# =====================================================================
+
+vehicle:
+  length: 0.53            # body length [m]
+  width: 0.42             # body width [m]
+  # ASSUMED value! Real wheelbase of the target vehicle is still pending.
+  # Update this once measured; min turning radius = wheelbase / tan(max_steer).
+  wheelbase: 0.35         # [m]
+  rear_overhang: null     # rear axle -> rear bumper [m]; null => (length - wheelbase) / 2
+  max_steer: 0.5236       # 30 deg [rad]
+  max_speed: 2.5          # [m/s]; reverse allowed down to -max_speed
+  # Optional actuator rate limits (null = off, default).
+  max_steer_rate: null    # [rad/s]
+  max_accel: null         # [m/s^2]
+
+sim:
+  dt: 0.1                 # control / integration step [s]
+  max_episode_steps: 100  # stage 1 episode length (=10 s)
+  # Collision is checked after each of N sub-steps of dt, so a fast car (0.25 m/step at
+  # 2.5 m/s) cannot clip through an obstacle corner between two control steps.
+  collision_substeps: 5
+
+observation:
+  goal_rel_scale: 1.2      # a7_scale: network goal input dx/1.2 m instead of dx/3 m (5 cm: 0.017 -> 0.042, x2.5); clamp +-3 = +-3.6 m
+  pos_scale: 5.0          # positions are divided by this before entering obs/goal
+
+reward:
+  # r = -( sum_i |w_i * (achieved_i - desired_i)| )^p   (highway-env parking style)
+  # goal vector = [x/pos_scale, y/pos_scale, cos(yaw), sin(yaw)]
+  weights: [1.0, 1.0, 0.1, 0.1]
+  p: 0.5
+  success_bonus: 0.0      # added on success (reward-shaping; 0 keeps pure distance reward)
+  collision_penalty: -5.0 # added when the car hits an obstacle / curb / boundary
+  steer_change_penalty: 0.0 # x |delta steer| / max_steer per step (anti-jitter; 0 = off)
+  gear_change_penalty: 0.0  # per forward<->reverse switch (0 = off)
+  pos_tol: 0.10           # success: position error of rear-axle point [m]
+  yaw_tol: 0.1745         # success: heading error [rad] (10 deg)
+  success_max_speed: null   # [m/s] success also needs |v| below this (null = off)
+  success_inside_slot: false # stage 2: success also needs the whole body inside the slot
+  inside_slot_margin_y: 0.0 # [m] allowed overhang beyond the parked cars' outer side
+  terminate_on_success: true
+  terminate_on_collision: true
+
+stage1:                   # free space, random start & goal
+  spawn_half_extent: 2.0  # start/goal sampled in [-h, h]^2 [m]
+  bounds_half_extent: 3.0 # leaving [-b, b]^2 counts as a collision [m]
+  min_start_goal_dist: 0.5
+
+stage2:                   # parallel parking between two parked cars along a curb
+  max_episode_steps: 350  # 35 s: room for multi-point (back-and-forth) manoeuvres
+  # Values that replace the global ones ONLY when stage == 2 (stage 1 is unchanged).
+  overrides:
+    vehicle:
+      max_speed: 1.0          # slower car -> finer control in a tight slot [m/s]
+      # Realistic actuator limits (RC-car servo ~0.1-0.15 s/60deg unloaded; ~70 deg/s under
+      # load through the steering linkage). Lock-to-lock (-30..+30 deg) then takes ~0.86 s,
+      # so the policy can no longer flip +-30 deg every 0.1 s step.
+      max_steer_rate: 1.22    # [rad/s] = 70 deg/s -> max 7 deg per 0.1 s step
+      max_accel: 2.0          # [m/s^2] -> 0 to 1.0 m/s in 0.5 s
+    curriculum:
+      wide_fraction: 0.3      # run stage2_strict4: more wide-slot practice (was 0.2)
+    reward:
+      # Must outweigh the discounted per-step distance penalty (~ -0.7 / (1 - gamma)),
+      # otherwise crashing early is 'cheaper' than manoeuvring.
+      # run stage2_strict2: -30 -> -50. With the strict goal a 1.4x park needs ~14 gear
+      # switches + ~90 steps; with -30 crashing was about as 'cheap' as finishing.
+      collision_penalty: -50.0
+      steer_change_penalty: 0.1   # x |d steer|/max_steer per step (<= 0.023/step under the rate limit)
+      # run stage2_strict3 tried success_bonus 10 (only when stopped) -> training collapsed
+      # (HER relabels every stopped state as a 'goal' -> +10 forever -> Q blow-up). Back to 0.
+      success_bonus: 0.0
+      gear_change_penalty: 0.5    # per forward<->reverse switch -> fewer back-and-forth moves (run stage2_strict: 1.0)
+      # Stricter success (was: 10 cm / 10 deg, no other condition):
+      pos_tol: 0.05               # [m] rear-axle position error
+      yaw_tol: 0.0873             # [rad] = 5 deg
+      success_max_speed: 0.05     # [m/s] must be (nearly) stopped
+      success_inside_slot: true   # whole body between the parked cars and the curb ...
+      inside_slot_margin_y: 0.03  # ... and at most 3 cm beyond the parked cars' outer side
+    sac:
+      gamma: 0.98
+      learning_rate: 0.0003   # run stage2_strict4: fine-tuning for the last few cm (was 0.001)             # longer horizon (~50 steps) so temporarily moving away pays off
+  parked_car_length: 0.53
+  parked_car_width: 0.42
+  curb_gap: 0.06          # lateral gap between parked car side and curb [m]
+  lane_top: 1.6           # upper road boundary (y) [m]
+  x_bounds: [-3.0, 3.5]   # road boundary along x [m]
+  start_x_range: [0.0, 1.0]   # start rear-axle x, relative to front-car centre [m]
+  start_y_range: [0.55, 0.85] # start rear-axle y (lateral) [m]
+  start_yaw_range: [-0.17, 0.17]
+  slot_factor_jitter: 0.0 # +- uniform jitter on slot factor per episode
+
+curriculum:               # stage 2 only: slot length = factor * vehicle.length
+  enabled: true
+  start_factor: 2.5
+  min_factor: 1.4
+  step: 0.05              # shrink by this much when the rolling success is high
+  success_threshold: 0.8  # rolling success rate (at the current level) needed to shrink
+  window: 300             # episodes in the rolling window
+  min_episodes_per_level: 300
+  wide_fraction: 0.2      # share of training episodes drawn from [current, start_factor] (anti-forgetting)
+
+sac:
+  learning_rate: 0.001
+  buffer_size: 1000000
+  batch_size: 512
+  gamma: 0.95
+  tau: 0.05
+  learning_starts: 1000
+  train_freq: 1
+  gradient_steps: 1
+  ent_coef: auto
+  net_arch: [256, 256, 256]
+
+her:
+  n_sampled_goal: 4
+  goal_selection_strategy: future
+
+train:
+  n_envs: 4
+  checkpoint_freq: 25000   # env steps (total, across envs)
+
+eval:
+  n_episodes: 100
+  sweep_factors: [2.5, 2.0, 1.8, 1.7, 1.6, 1.5, 1.4, 1.3]
+  sweep_episodes: 200     # 50 was too noisy (1.7x looked worse than 1.4x by chance)
+
+render:
+  px_per_m: 120
+  fps: 10
+
+paths:
+  runs: runs                 # TensorBoard logs
+  models: models             # checkpoints / final models
+  trajectories: trajectories # CSVs for Isaac Sim replay
+  results: results           # stage 3 sweep CSV + plots
+
+# =====================================================================
+# v2: ray-based, sensor-agnostic navigation (parking_rl/envs/nav_env.py)
+# =====================================================================
+nav:
+  arena_half_extent: 3.0      # square arena [-h, h]^2 with walls [m]
+  spawn_margin: 0.5           # start/goal kept this far from the walls [m]
+  min_start_goal_dist: 0.5
+  action_blend: 0.7           # r1: applied = 0.7 new + 0.3 previous command
+  waypoints:                  # r1 A3: follow planner waypoints (0.5 m apart, switch at 0.3 m, no stop in between)
+    prob: 0.7
+    spacing: 0.5
+    switch_dist: 0.3
+    inflate: 0.28
+  sudden_obstacle_prob: 0.3   # r1 A3: a box appears 0.6-1.0 m ahead at a random moment
+  max_episode_steps: 500      # r1: 50 s (waypoint routes are longer)
+  collision_padding: 0.02     # [m] safety margin added on every side of the body for collisions
+  speed_cap:                  # lot8: slow down near obstacles / goal (applied to the command, sensor-based)
+    enabled: true
+    v_max: 0.5                # lot10: top speed 0.5 m/s (~15 km/h scaled to a 4.7 m car); network scaling stays 1.0 m/s
+    v_min: 0.15               # [m/s] speed limit when touching-close (lot8/9: 0.2)
+    clear_lo: 0.05            # body clearance [m]: <= lo -> v_min, >= hi -> v_max  (lot8/9: 0.05-0.5)
+    clear_hi: 0.3             # lot15: 0.8 -> 0.3
+    swept: true               # lot15: clearance along the predicted swept body path (0.5 s, corners included)
+    swept_horizon_s: 0.5
+    goal_lo: 0.1              # odometry distance to goal [m]  (lot8/9: 0.1-0.6)
+    goal_hi: 1.0
+  shield:                     # sensor-based safety layer (rays only); off in training by default
+    enabled: false
+    horizon_s: 0.5            # look-ahead with the proposed command [s]
+    margin: 0.03              # [m] extra margin on top of collision_padding
+    penalty: 0.1              # lot19: 0.2 -> 0.1 (parallel)
+    slow_steps: []            # r1: emergency only (no gradual slowing by the shield)
+    creep_speed: 0.05         # lot15: then creeps at 5 cm/s while the next step makes no contact
+    contact_buffer: 0.015     # [m] hard floor on top of the 2 cm padding (~ray noise after 3-scan averaging)
+    n_rays: 360               # lot11: dense scan for the shield only (policy still 72 -> 24)
+    noise_buffer: 0.015       # lot11: always-kept margin for ray noise (3-scan average)
+    train_prob: 0.25          # r1: shield OFF in 75% of training episodes
+  rays:
+    n_rays: 360               # r1: 1 deg spacing (shared with the shield), was 72
+    pool: 15                  # r1: min over 15 rays -> 24 bins (same input size as before)
+    avg_frames: 3             # r1: average the last 3 scans before pooling
+    max_range: 3.0            # [m]; nothing hit -> max_range
+    noise_std: 0.02           # [m] gaussian noise on measured distances
+    body_clearance: true      # lot8: value = gap between padded body edge and obstacle (was: from body centre)
+  odom_noise:                 # small drift on the pose the policy believes it has
+    pos_std_per_m: 0.01       # [m per m travelled]
+    yaw_std_per_m: 0.005      # [rad per m travelled]
+  obstacles:
+    count_range: [0, 0]       # step 1: none; step 2: [0, 5]
+    size_range: [0.15, 0.6]   # box side lengths [m]
+    clear_margin: 0.15        # keep-out around start and goal bodies [m]
+    blocking_prob: 0.5        # nav3: share of episodes with a box ON the start->goal line
+  domain_randomization:       # per episode; NOT observed (robustness to the unknown real car)
+    enabled: true
+    wheelbase_range: [0.30, 0.40]   # [m] nominal 0.35 (real value still unknown)
+    max_steer_range_deg: [25, 35]   # nominal 30
+    steer_bias_deg: 2.0             # +- uniform constant steering offset
+    # added for step 2 (nav2): actuator uncertainty
+    steer_rate_range_deg: [50, 90]  # [deg/s] servo speed (nominal 70)
+    accel_range: [1.5, 2.5]         # [m/s^2] (nominal 2.0)
+    delay_range_s: [0.0, 0.05]      # [s] command latency: previous command acts for this long each step
+  vehicle:                    # same actuator model as stage2_strict6
+    max_speed: 1.0
+    max_steer_rate: 1.22
+    max_accel: 2.0
+  reward:
+    collision_penalty: -50.0
+    steer_change_penalty: 0.3   # r1: 0.1 -> 0.3
+    gear_near_extra: 0.0        # a1: was 2.0. r1: gear-switch penalty x3 at the goal (fading out at 0.5 m)
+    stall_penalty: 0.05         # r1: per step standing still (<0.03 m/s) while > 0.3 m from the goal
+    gear_change_penalty: 0.1    # a1: was 0.25. lot10: 0.5 -> 0.25 (multi-point corrections must not be too expensive)
+    proximity_directional: true # lot15: only the gap in the driving direction
+    yaw_weight_near: 0.5        # lot17: heading weight 0.1 -> 0.5 within yaw_near_distance of the goal (final alignment)
+    yaw_near_distance: 0.5
+    proximity_free_speed: 0.1   # lot19: no proximity penalty at <= 0.1 m/s
+    proximity_penalty: 0.3      # lot15: 1.0 -> 0.3; was      # nav5 (nav4/lot1: 0.5): slow down near obstacles (x (1 - d/0.6 m) x |v|/vmax per step)
+    proximity_distance: 0.3     # lot15: body clearance [m] (was 0.6 from the centre)
+    success_bonus: 0.0
+    pos_tol: 0.05
+    yaw_tol: 0.0873
+    success_max_speed: 0.05
+  sac:
+    gamma: 0.99               # nav3: longer horizon so detours pay off (nav1/nav2: 0.98)
+    learning_rate: 0.0003     # nav5: fine-tuning (nav1-4: 0.001; v1 lesson: lower LR helped the last %)
+    learning_starts: 4000     # > n_envs * episode length; needed when episodes rarely end early (shield)
+
+# v2 step 3: realistic parking lot scenes (parking_rl/envs/lot_env.py). Uses nav.* for rays,
+# noise, domain randomisation, reward and success; only the scene generator differs.
+lot:
+  arena: [3.0, 2.0]           # half extents x, y [m]
+  scene_probs: {parallel: 0.75, perp: 0.25}   # lot11: parallel-weighted (T-parking was already better)
+  max_episode_steps: 400
+  parallel:
+    curb_y: 1.15              # curbs at y = +-curb_y
+    curb_gap: 0.06
+    factor_easy: 2.5          # slot length / car length at difficulty 0
+    factor_hard: 1.4          # ... at difficulty 1
+    other_side_prob: 0.8      # parked cars on the opposite side too
+  perp:
+    depth_extra: 0.12         # slot depth = car length + this
+    width_easy: 2.2           # slot width / car width at difficulty 0
+    width_hard: 1.3
+    aisle_easy: 1.8           # aisle width [m]
+    aisle_hard: 1.2
+    neighbour_prob: 0.85      # each neighbouring slot occupied
+  start_yaw_noise: 0.349      # +-20 deg around the road direction (lot1: 30 deg -> many starts facing a parked car 0.3 m away)
+  start_clearance: 0.25       # [m] free space around the start body (lot1: 0.05)
+  near_start_prob: 0.3        # lot10: share of episodes starting half-way into the slot (wedged/crooked)
+  zone:                       # r1: handover-zone starts (both T and parallel); start_level 0 -> 1 grows the zone
+    r0: 0.3
+    r1: 1.0                   # a4_par: parallel zone capped at 1 m (was 2.0)
+    yaw0_deg: 10
+    yaw1_deg: 20              # a4_par: +-20 deg (was 30)
+    moving_prob: 0.3          # share of already-moving handovers at start_level 1
+    aisle_start_prob: 0.0
+  drive_mix: 0.2              # r1: 20% plain driving scenes in the lot
+  parallel_approach_old:      # lot22 (unused in r1)
+    near_prob: 0.1
+    near_scale: 0.4
+    drop_per_level: 0.6       # share of approach starts = 1 - 0.6 * start_level
+  parallel_start_with_traffic: true   # lot13: parallel starts face the traffic direction of the target row
+  random_obstacles: [0, 0]    # r1b: parking B1-B3 without random obstacles (added in B4)
+  goal_keepout: 0.25          # obstacles kept this far from the goal body [m]
+  shield:                     # lot3 (nav settings: 0.03 m / 0.5 s) braked in front of every slot (6 cm to the
+    margin: 0.02              # curb) -> success 7%. lot6: 0.0 -> 0.02 (= ray noise sigma; with 0 the shield missed close obstacles)
+    horizon_s: 0.3
+  curriculum:
+    gate: eval                      # a2: periodic deterministic parking-only eval, shield on
+    eval_every: 100000
+    eval_episodes: 100
+    step: 0.025                     # lot15: smaller difficulty steps (was 0.05)
+    success_threshold: 0.9         # lot15: >= 90% AND collisions <= 1% to advance (lot5-14: 0.7)
+    max_collision_rate: 0.01
+    gate_on_shield_episodes: true  # lot18: level stats only from shield-on episodes (deployed setting)
+    window_note: 300
+    start_level_step: 0.1          # reverse-start curriculum step
+    _old_threshold_note: 0.7       # lot5: 0.8 -> 0.7 (with the shield some safe timeouts remain; 0.8 stalled at d=0.3-0.35)
+    window: 300
+    min_episodes_per_level: 300
+    easy_fraction: 0.3        # share of episodes drawn from easier levels [0, d]
